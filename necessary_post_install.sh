@@ -124,7 +124,7 @@ sudo cp -r SoloLinux_GUI/usr-share-sddm-themes-sololinux /usr/share/sddm/themes/
 rm -rf SoloLinux_GUI SoloLinux
 
 # Install Hyprland and related packages
-sudo pacman -S --noconfirm hyprland hyprpaper hyprlock waybar rofi fastfetch cpufetch brightnessctl kitty virt-manager networkmanager nvim emacs sddm uwsm xdg-desktop-portal-hyprland qt5-wayland qt6-wayland polkit-kde-agent meson wireplumber pulseaudio pavucontrol archiso qemu yazi virtualbox
+sudo pacman -S --noconfirm hyprland hyprpaper hyprlock waybar rofi fastfetch cpufetch brightnessctl kitty virt-manager networkmanager nvim emacs sddm uwsm xdg-desktop-portal-hyprland qt5-wayland qt6-wayland polkit-kde-agent meson wireplumber pavucontrol archiso qemu yazi virtualbox
 
 # Install other window managers
 sudo pacman -S i3-wm qtile notion bspwm sxhkd && yay -S dwm --noconfirm
