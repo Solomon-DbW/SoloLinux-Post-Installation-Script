@@ -126,6 +126,11 @@ rm -rf SoloLinux_GUI SoloLinux
 # Install Hyprland and related packages
 sudo pacman -S --noconfirm hyprland hyprpaper hyprlock waybar rofi fastfetch cpufetch brightnessctl kitty nautilus virt-manager networkmanager npm nvim tree-sitter tree-sitter-cli gcc emacs sddm uwsm xdg-desktop-portal-hyprland qt5-wayland qt6-wayland polkit-kde-agent meson wireplumber pavucontrol archiso qemu yazi virtualbox
 
+#ghcup
+sudo pacman -S --needed curl base-devel\
+curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
+
+
 # Install other window managers
 sudo pacman -S i3-wm qtile notion bspwm sxhkd && yay -S dwm --noconfirm
 
