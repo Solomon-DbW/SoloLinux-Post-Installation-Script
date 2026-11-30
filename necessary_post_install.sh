@@ -130,6 +130,16 @@ sudo pacman -S --noconfirm hyprland hyprpaper hyprlock waybar rofi fastfetch cpu
 sudo pacman -S --needed curl base-devel\
 curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
 
+echo '. "$HOME/.ghcup/env"' >> ~/.zshrc\
+source ~/.zshrc\
+rehash\
+
+# HLS
+ghcup install hls recommended\
+ghcup set hls recommended\
+command -v haskell-language-server-wrapper
+
+
 
 # Install other window managers
 sudo pacman -S i3-wm qtile notion bspwm sxhkd && yay -S dwm --noconfirm
