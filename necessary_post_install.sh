@@ -1,175 +1,121 @@
 #!/usr/bin/env bash
-set -euo pipefail  # Add -u for unset variables, -o pipefail for pipe failures
+set -euo pipefail
 
-# Create backup function
 backup_if_exists() {
-    if [ -e "$1" ]; then
+    if [[ -e "$1" ]]; then
         local backup="${1}.backup.$(date +%Y%m%d_%H%M%S)"
-        cp -r "$1" "$backup"
+        cp -a -- "$1" "$backup"
         echo "Backed up $1 to $backup"
     fi
 }
 
-# Check for sudo access
+append_once() {
+    local line="$1" file="$2"
+    touch "$file"
+    grep -qxF -- "$line" "$file" || printf '%s\n' "$line" >> "$file"
+}
+
 if ! sudo -v; then
-    echo "Error: This script requires sudo access"
+    echo "Error: This script requires sudo access" >&2
     exit 1
 fi
+cd "$HOME"
 
-# Ensure installation occurs from home dir
-cd ~
-
-# Install Git and required tools
-sudo pacman -S --noconfirm git base-devel
-
-# Install fonts (removed gnome and gnome-tweaks - too heavy for Hyprland setup)
-sudo pacman -S --noconfirm fontconfig ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji noto-fonts-cjk ttf-dejavu jq
+# Keep the development tools installed during manual post-install setup in sync
+# with the ISO setup. `ghcup` is used as the user account to manage GHC and HLS.
+echo "[SoloLinux] Installing fonts and development tools…"
+sudo pacman -S --needed --noconfirm \
+    git base-devel curl \
+    fontconfig ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji noto-fonts-cjk ttf-dejavu jq \
+    zsh zsh-autosuggestions figlet eza zoxide fzf yad dunst ripgrep \
+    gcc github-cli tree-sitter tree-sitter-cli \
+    ghcup python python-pip python-virtualenv uv \
+    gnome-disk-utility xcb-util-cursor xorg-xhost
 fc-cache -fv
 
-# Starship prompt installation
-curl -sS https://starship.rs/install.sh | sh -s -- -y
-# Only append if not already present
-grep -qxF 'eval "$(starship init bash)"' ~/.bashrc 2>/dev/null || echo 'eval "$(starship init bash)"' >> ~/.bashrc
-grep -qxF 'eval "$(starship init zsh)"' ~/.zshrc 2>/dev/null || echo 'eval "$(starship init zsh)"' >> ~/.zshrc
-
-# Zsh and plugins
-sudo pacman -S --noconfirm zsh zsh-autosuggestions figlet exa zoxide fzf yad ghc dunst ripgrep maven # dunst is for notifs, yad is for cheatsheet and ripgrep is for Space+gs search function in Neovim
-
-# Clean up existing oh-my-zsh if present
-if [ -d ~/.oh-my-zsh ]; then
-    backup_if_exists ~/.oh-my-zsh
-    rm -rf ~/.oh-my-zsh
-fi
-
-# Oh-my-zsh install (unattended mode)
-RUNZSH=no CHSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
-
-# Clean up existing zsh-autosuggestions plugin if present
-if [ -d ~/.oh-my-zsh/custom/plugins/zsh-autosuggestions ]; then
-    rm -rf ~/.oh-my-zsh/custom/plugins/zsh-autosuggestions
-fi
-
-# Zsh-autosuggestions plugin install
-git clone https://github.com/zsh-users/zsh-autosuggestions ~/.oh-my-zsh/custom/plugins/zsh-autosuggestions
-
-# Helix editor install
-sudo pacman -S --noconfirm helix
-
-# Conky install
-sudo pacman -S --noconfirm conky
-
-# Fresh editor install
-curl https://raw.githubusercontent.com/sinelaw/fresh/refs/heads/master/scripts/install.sh | sh
-
-# Yay AUR helper install
-if ! command -v yay &> /dev/null; then
-    cd ~
-    git clone https://aur.archlinux.org/yay.git
-    cd yay
-    makepkg -si --noconfirm
-    cd ~
-    rm -rf yay  # Cleanup
-fi
-
-# AUR packages & Snap
-yay -S --noconfirm brave-bin hyprshade visual-studio-code-bin waypaper snapd sddm-theme-mountain-git git-credential-manager hyprshot-gui mission-center-git jdtls java-language-server 
-
-# Install Logisim Evolution via snap
-#sudo snap install logisim-evolution
-
-# Backup existing configs
-backup_if_exists ~/.zshrc
-backup_if_exists ~/.config
-
-# Ensure .config exists
-mkdir -p ~/.config
-
-# Get SoloLinux config files
-cd ~
-# Remove existing clone if present
-[ -d SoloLinux_GUI ] && rm -rf SoloLinux_GUI
-git clone https://github.com/Solomon-DbW/SoloLinux_GUI
-
-# Move config files carefully
-cp SoloLinux_GUI/zshrcfile ~/.zshrc
-
-# Xmonad config
-cp -r SoloLinux_GUI/.xmonad ~/
-#cp -r SoloLinux_GUI/xmobar ~/.config
-
-# Other WMs configs
-cp -r SoloLinux_GUI/i3 ~/.config
-#cp -r SoloLinux_GUI/bspwm ~/.config
-cp -r SoloLinux_GUI/qtile ~/.config
-#cp -r SoloLinux_GUI/sxhkd ~/.config
-
-
-# Copy config directories selectively (avoid copying .git and other unwanted files)
-for item in SoloLinux_GUI/*; do
-    basename_item=$(basename "$item")
-    # Skip zshrcfile, .git directory, and other non-config items
-    if [ "$basename_item" != "zshrcfile" ] && [ "$basename_item" != ".git" ] && [ "$basename_item" != "README.md" ]; then
-        cp -r "$item" ~/.config/ 2>/dev/null || true
+# Replace PulseAudio with the PipeWire audio stack; pacman cannot keep both
+# PulseAudio and pipewire-pulse as the active PulseAudio implementation.
+old_audio_packages=()
+for package in pulseaudio pulseaudio-alsa; do
+    if pacman -Q "$package" &>/dev/null; then
+        old_audio_packages+=("$package")
     fi
 done
+if ((${#old_audio_packages[@]})); then
+    sudo pacman -Rns --noconfirm "${old_audio_packages[@]}"
+fi
+sudo pacman -S --needed --noconfirm pipewire pipewire-audio pipewire-alsa pipewire-pulse wireplumber alsa-utils alsa-ucm-conf sof-firmware pavucontrol
 
-# SDDM config
-sudo cp -r SoloLinux_GUI/sddm.conf.d /etc/
+# Starship installer is upstream's official installer.
+curl -fsSL https://starship.rs/install.sh | sh -s -- -y
+append_once 'eval "$(starship init bash)"' "$HOME/.bashrc"
 
-sudo cp -r SoloLinux_GUI/etc-sddm.conf.d /etc/sddm.conf.d
+if [[ -d "$HOME/.oh-my-zsh" ]]; then
+    backup_if_exists "$HOME/.oh-my-zsh"
+    rm -rf "$HOME/.oh-my-zsh"
+fi
+RUNZSH=no CHSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+rm -rf "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+git clone https://github.com/zsh-users/zsh-autosuggestions "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
 
-sudo cp -r SoloLinux_GUI/usr-share-sddm-themes-sololinux /usr/share/sddm/themes/sololinux
+if ! command -v yay &>/dev/null; then
+    git clone https://aur.archlinux.org/yay.git "$HOME/yay-build"
+    (cd "$HOME/yay-build" && makepkg -si --noconfirm)
+    rm -rf "$HOME/yay-build"
+fi
+yay -S --needed --noconfirm brave-bin hyprshade visual-studio-code-bin waypaper snapd sddm-theme-mountain-git git-credential-manager hyprshot-gui mission-center-git jdtls java-language-server
 
-# Cleanup
-rm -rf SoloLinux_GUI SoloLinux
+# Hyprland, Nautilus, polkit agent, and system tools.
+sudo pacman -S --needed --noconfirm \
+    hyprland hyprpaper hyprlock waybar rofi fastfetch cpufetch brightnessctl kitty \
+    nautilus virt-manager networkmanager neovim emacs sddm uwsm \
+    xdg-desktop-portal-hyprland qt5-wayland qt6-wayland \
+    polkit hyprpolkitagent meson archiso qemu yazi virtualbox
 
-# Install Hyprland and related packages
-sudo pacman -S --noconfirm hyprland hyprpaper hyprlock waybar rofi fastfetch cpufetch brightnessctl kitty nautilus virt-manager networkmanager npm nvim tree-sitter tree-sitter-cli gcc emacs sddm uwsm xdg-desktop-portal-hyprland qt5-wayland qt6-wayland polkit-kde-agent meson wireplumber pavucontrol archiso qemu yazi virtualbox
-
-#ghcup
-sudo pacman -S --needed curl base-devel\
-curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
-
-echo '. "$HOME/.ghcup/env"' >> ~/.zshrc\
-source ~/.zshrc\
-rehash\
-
-# HLS
-ghcup install hls recommended\
-ghcup set hls recommended\
+# GHCup installs and selects a compatible GHC and Haskell Language Server.
+append_once '. "$HOME/.ghcup/env"' "$HOME/.zshrc"
+source "$HOME/.ghcup/env"
+ghcup install ghc recommended
+ghcup set ghc recommended
+ghcup install hls recommended
+ghcup set hls recommended
 command -v haskell-language-server-wrapper
 
+backup_if_exists "$HOME/.zshrc"
+backup_if_exists "$HOME/.config"
+mkdir -p "$HOME/.config"
+rm -rf "$HOME/SoloLinux_GUI"
+git clone https://github.com/Solomon-DbW/SoloLinux_GUI "$HOME/SoloLinux_GUI"
+cp "$HOME/SoloLinux_GUI/zshrcfile" "$HOME/.zshrc"
 
+# Preserve the explicitly supported extra window-manager configs.
+[[ -d "$HOME/SoloLinux_GUI/.xmonad" ]] && cp -r "$HOME/SoloLinux_GUI/.xmonad" "$HOME/"
+[[ -d "$HOME/SoloLinux_GUI/i3" ]] && cp -r "$HOME/SoloLinux_GUI/i3" "$HOME/.config/"
+[[ -d "$HOME/SoloLinux_GUI/qtile" ]] && cp -r "$HOME/SoloLinux_GUI/qtile" "$HOME/.config/"
 
-# Install other window managers
-sudo pacman -S i3-wm qtile notion bspwm sxhkd && yay -S dwm --noconfirm
+for item in "$HOME"/SoloLinux_GUI/*; do
+    name=$(basename "$item")
+    [[ "$name" == "zshrcfile" || "$name" == "README.md" ]] && continue
+    cp -r "$item" "$HOME/.config/" 2>/dev/null || true
+done
 
-# Enable services
-# sudo systemctl enable NetworkManager
-# sudo systemctl enable sddm
+sudo cp -r "$HOME/SoloLinux_GUI/sddm.conf.d" /etc/
+sudo cp -r "$HOME/SoloLinux_GUI/etc-sddm.conf.d" /etc/sddm.conf.d 2>/dev/null || true
+sudo mkdir -p /usr/share/sddm/themes/sololinux
+sudo cp -r "$HOME/SoloLinux_GUI/usr-share-sddm-themes-sololinux/." /usr/share/sddm/themes/sololinux/ 2>/dev/null || true
+rm -rf "$HOME/SoloLinux_GUI"
 
-# Making scripts executable
-chmod +x ~/.config/hypr/scripts/* 2>/dev/null || true
-chmod +x ~/.config/waybar/switch_theme.sh ~/.config/waybar/scripts/* 2>/dev/null || true
+# The dotfile copy above replaces .zshrc, so add startup hooks afterward.
+append_once 'eval "$(starship init zsh)"' "$HOME/.zshrc"
+append_once '. "$HOME/.ghcup/env"' "$HOME/.zshrc"
 
-# Customize /etc/os-release for colour of #256897
-sudo tee /etc/os-release > /dev/null <<'EOF'
-NAME="SoloLinux"
-PRETTY_NAME="SoloLinux"
-ID=sololinux
-ID_LIKE=arch
-BUILD_ID=rolling
-ANSI_COLOR="0;38;2;37;104;151"
-HOME_URL="https://github.com/Solomon-DbW/SoloLinuxISO"
-DOCUMENTATION_URL="https://github.com/Solomon-DbW/SoloLinuxISO"
-SUPPORT_URL="https://github.com/Solomon-DbW/SoloLinuxISO"
-BUG_REPORT_URL="https://github.com/Solomon-DbW/SoloLinuxISO"
-PRIVACY_POLICY_URL="https://github.com/Solomon-DbW/SoloLinuxISO"
-LOGO=archlinux-logo
-EOF
+sudo systemctl enable NetworkManager sddm
+systemctl --user enable --now hyprpolkitagent.service
 
-# Change shell (will take effect after logout)
-chsh -s $(which zsh)
+chmod +x "$HOME/.config/hypr/scripts/"* 2>/dev/null || true
+chmod +x "$HOME/.config/waybar/switch_theme.sh" "$HOME/.config/waybar/scripts/"* 2>/dev/null || true
+chsh -s "$(command -v zsh)"
 
-echo "Setup complete! Please log out and log back in."
-echo "Select Hyprland from the display manager to start the SoloLinux GUI."
+# Preserve the SoloLinux identity configured by the ISO/slpm rather than
+# replacing the distribution's metadata in a post-install script.
+echo "Setup complete! Log out and log back in, then select Hyprland from SDDM."
